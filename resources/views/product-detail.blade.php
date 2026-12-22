@@ -4,6 +4,13 @@
 
 @section('content')
 
+@php
+    $gallery = $product->images->pluck('image')->filter();
+    if ($gallery->isEmpty()) {
+        $gallery->push($product->image);
+    }
+@endphp
+
 <!-- BACK -->
 <a href="/shop" 
    class="inline-flex items-center gap-2 ms-6 mt-4 text-sm text-gray-400 hover:text-red-500 transition">
@@ -33,10 +40,10 @@
         <div id="mobileSlider"
             class="flex transition-transform duration-500 h-full">
 
-            @foreach($product->images as $img)
+            @foreach($gallery as $image)
 
             <img
-                src="{{ asset('storage/' . $img->image) }}"
+                src="{{ asset('storage/' . $image) }}"
 
                 class="w-full h-full
                 object-cover flex-shrink-0"
@@ -48,6 +55,7 @@
 
         </div>
 
+        @if($gallery->count() > 1)
         <!-- PREV -->
         <button onclick="prevSlide()"
 
@@ -77,6 +85,7 @@
             ›
 
         </button>
+        @endif
 
     </div>
 
@@ -95,27 +104,12 @@
     max-w-[650px]
     mx-auto
 
-    cursor-crosshair"class="group aspect-square
-    overflow-hidden
-    bg-[#f5f5f5]
-    mb-4
-
-    max-w-[650px]
-    mx-auto
-
-    cursor-crosshair"
-
-    class="group aspect-square
-    overflow-hidden
-    bg-[#f5f5f5]
-    mb-4
-
     cursor-crosshair">
 
     <img
         id="mainImage"
 
-        src="{{ asset('storage/' . $product->images->first()->image) }}"
+        src="{{ asset('storage/' . $gallery->first()) }}"
 
         class="w-full h-full
         object-cover
@@ -126,13 +120,14 @@
     >
 
 </div>
+        @if($gallery->count() > 1)
         <!-- THUMBNAILS -->
         <div class="flex gap-3 justify-center max-w-[650px] mx-auto">
 
-            @foreach($product->images as $img)
+            @foreach($gallery as $image)
 
             <button
-                onclick="changeImage('{{ asset('storage/' . $img->image) }}')"
+                onclick="changeImage(this.querySelector('img').src)"
 
                 class="w-24 h-24
                 overflow-hidden
@@ -141,7 +136,7 @@
                 transition">
 
                 <img
-                    src="{{ asset('storage/' . $img->image) }}"
+                    src="{{ asset('storage/' . $image) }}"
 
                     class="w-full h-full object-cover"
                 >
@@ -151,6 +146,7 @@
             @endforeach
 
         </div>
+        @endif
 
     </div>
 

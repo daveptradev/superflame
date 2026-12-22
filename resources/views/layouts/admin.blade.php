@@ -12,8 +12,8 @@
     <meta name="theme-color" content="#070707">
     <title>{{ $title }} · Superflame Admin</title>
     <link rel="icon" href="{{ asset('assets/favicon.png') }}">
-    <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
-    <script defer src="{{ asset('js/admin.js') }}"></script>
+    {{-- The hosting document root is deployed separately from Laravel. --}}
+    <style>{!! file_get_contents(resource_path('css/admin.css')) !!}</style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -93,5 +93,6 @@
         <div class="bar"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary">Save status</button></div>
     </form>
 </dialog>
+<script>{!! file_get_contents(resource_path('js/admin.js')) !!}</script>
 </body>
 </html>

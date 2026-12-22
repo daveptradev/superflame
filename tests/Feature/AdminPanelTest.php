@@ -41,6 +41,17 @@ class AdminPanelTest extends TestCase
         }
     }
 
+    public function test_admin_assets_work_with_a_separate_document_root(): void
+    {
+        $this->admin();
+        $this->app->usePublicPath(storage_path('framework/testing/empty-root'));
+        $this->get('/admin/dashboard')->assertOk()
+            ->assertSee('<style>'.file_get_contents(resource_path('css/admin.css')).'</style>', false)
+            ->assertSee('<script>'.file_get_contents(resource_path('js/admin.js')).'</script>', false)
+            ->assertDontSee('/css/admin.css', false)
+            ->assertDontSee('/js/admin.js', false);
+    }
+
     public function test_metrics_orders_and_status_changes_use_distinct_fields(): void
     {
         $this->admin();

@@ -8,16 +8,11 @@ use Illuminate\Support\Facades\Mail;
 use App\Http\Controllers\AuthController;
 use Illuminate\Http\Request;
 use App\Http\Controllers\PaymentController;
-use Midtrans\Config;
-use Midtrans\Snap;
 use App\Models\User;
 use App\Models\LiveSet;
 use App\Models\Event;
 use App\Models\Product;
-use App\Models\Order;
-use App\Models\OrderItem;
 use App\Models\Audio;
-use Illuminate\Support\Str;
 use App\Http\Controllers\ShopController;
 use App\Http\Controllers\ShippingController;
 use App\Http\Controllers\Admin\ProductController;
@@ -47,191 +42,7 @@ Route::post('api/binderbyte/get-costs', function (Request $request) {
     ])->json();
 });
 
-Route::post('/snap/token', function (Request $request) {
-
-    Config::$serverKey = config('services.midtrans.server_key');
-    Config::$isProduction = config('services.midtrans.production');
-    Config::$isSanitized = true;
-    Config::$is3ds = true;
-
-    // =========================
-    // VALIDATION
-    // =========================
-
-    $request->validate([
-        'email' => 'required|email',
-        'first_name' => 'required',
-        'phone' => 'required',
-        'address' => 'required',
-    ]);
-
-    // =========================
-    // GET CART
-    // =========================
-
-    $cart = session()->get('direct_checkout');
-
-    if (!$cart) {
-        $cart = session()->get('cart', []);
-    }
-
-    if (empty($cart)) {
-        return response()->json([
-            'message' => 'Data produk tidak ditemukan (Keranjang Kosong)'
-        ], 400);
-    }
-
-    // =========================
-    // HITUNG TOTAL
-    // =========================
-
-    $subtotal = 0;
-    $item_details = [];
-
-    foreach ($cart as $item) {
-
-        $price = (int) $item['price'];
-        $qty   = (int) $item['qty'];
-
-        $subtotal += $price * $qty;
-
-        $item_details[] = [
-            'id' => $item['id'] ?? uniqid(),
-
-            'price' => $price,
-
-            'quantity' => $qty,
-
-            'name' => substr($item['name'], 0, 50)
-        ];
-    }
-
-    // =========================
-    // SHIPPING
-    // =========================
-
-    $shipping_cost = (int) $request->shipping_cost;
-
-    if ($shipping_cost <= 0) {
-        return response()->json([
-            'message' => 'Harap pilih kurir pengiriman'
-        ], 400);
-    }
-
-    $item_details[] = [
-        'id' => 'SHIPPING',
-
-        'price' => $shipping_cost,
-
-        'quantity' => 1,
-
-        'name' => 'Shipping Cost'
-    ];
-
-    $gross_amount = $subtotal + $shipping_cost;
-
-    // =========================
-    // CREATE ORDER
-    // =========================
-
-    $midtransOrderId = 'SFLAME-' . strtoupper(Str::random(10));
-
-    $order = Order::create([
-
-        // CUSTOMER
-        'user_id' => auth()->id(),
-        'email' => $request->email,
-        'first_name' => $request->first_name,
-        'last_name' => $request->last_name,
-        'phone' => $request->phone,
-
-        // ADDRESS
-        'address' => $request->address,
-        'province' => $request->province,
-        'postal_code' => $request->postal_code,
-
-        // SHIPPING
-        'shipping_cost' => $shipping_cost,
-        'courier' => $request->courier,
-        'courier_service' => $request->courier_service,
-        'delivery_type' => $request->delivery_type,
-
-        // TOTAL
-        'subtotal' => $subtotal,
-        'total' => $gross_amount,
-
-        // PAYMENT
-'payment_status' => 'pending',
-
-'status' => 'pending',
-
-'midtrans_order_id' => $midtransOrderId,
-    ]);
-
-    // =========================
-    // SAVE ORDER ITEMS
-    // =========================
-
-    foreach ($cart as $item) {
-
-        OrderItem::create([
-
-            'order_id' => $order->id,
-
-            'product_id' => $item['id'] ?? null,
-
-            'product_name' => $item['name'],
-
-            'image' => $item['image'],
-
-            'size' => $item['size'],
-
-            'price' => $item['price'],
-
-            'qty' => $item['qty'],
-        ]);
-    }
-
-    // =========================
-    // MIDTRANS PARAMS
-    // =========================
-
-    $params = [
-
-        'transaction_details' => [
-            'order_id' => $midtransOrderId,
-            'gross_amount' => $gross_amount,
-        ],
-
-        'item_details' => $item_details,
-
-        'customer_details' => [
-            'first_name' => $request->first_name,
-            'last_name'  => $request->last_name,
-            'email'      => $request->email,
-            'phone'      => $request->phone,
-        ]
-    ];
-
-    // =========================
-    // GET SNAP TOKEN
-    // =========================
-
-    try {
-
-        $snapToken = Snap::getSnapToken($params);
-
-        return response()->json([
-            'snapToken' => $snapToken
-        ]);
-
-    } catch (\Exception $e) {
-
-        return response()->json([
-            'message' => $e->getMessage()
-        ], 500);
-    }
-});
+Route::post('/snap/token', [PaymentController::class, 'checkout'])->name('snap.token');
 
 // VIEW
 Route::get('/signup', function () {
@@ -701,6 +512,9 @@ Route::middleware(['auth', 'admin'])
         | ORDERS
         |--------------------------------------------------------------------------
         */
+
+        Route::post('orders/{order}/sync-payment', [OrderController::class, 'syncPayment'])
+            ->middleware('throttle:5,1')->name('orders.sync-payment');
 
         Route::post('orders/{order}/retry-biteship', [OrderController::class, 'retryBiteship'])
             ->middleware('throttle:5,1');

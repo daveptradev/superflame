@@ -29,6 +29,17 @@
             <div class="bar line"><span>{{ $label }}</span><span>Rp {{ number_format($order->$field,0,',','.') }}</span></div>
         @endforeach
         <div class="bar"><span>Payment</span><span class="status {{ $order->payment_status }}">{{ ucfirst($order->payment_status) }}</span></div>
+        @if($order->canSyncPayment())
+            <form method="post" action="{{ route('orders.sync-payment', $order) }}">
+                @csrf
+                <p>Sync checks Midtrans. A confirmed payment updates stock, sends email and may create a shipment.</p>
+                <label class="flex">
+                    <input type="checkbox" name="verified" value="1" required>
+                    I checked that this order has not already been shipped manually.
+                </label>
+                <button class="btn" type="submit">Sync Payment</button>
+            </form>
+        @endif
     </div>
     <div class="block">
         <h3>Shipping</h3><p>{{ $order->address }}</p><p>{{ $order->province }} {{ $order->postal_code }}</p>

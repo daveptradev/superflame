@@ -64,7 +64,8 @@ class AdminPanelTest extends TestCase
             ->assertViewHas('metrics', fn ($metrics) => $metrics['Orders']['value'] === 4);
         $this->get('/admin/dashboard?days=7')->assertOk()
             ->assertViewHas('metrics', fn ($metrics) => $metrics['Revenue']['value'] === 190000 && $metrics['Orders']['value'] === 3);
-        $this->get('/admin/orders')->assertOk()->assertSee('SF-PAID-21')->assertSee('SF-CANCEL')->assertDontSee('SF-NOT-PAID');
+        $this->get('/admin/orders')->assertOk()->assertSee('SF-PAID-21')->assertSee('SF-CANCEL')->assertSee('SF-NOT-PAID');
+        $this->get('/admin/orders?stage=pending&q=SF-NOT-PAID')->assertOk()->assertSee('SF-NOT-PAID')->assertDontSee('SF-PAID-21');
         $this->get('/admin/orders?stage=cancelled&payment=failed&q=Tari+Aditya')->assertOk()->assertSee('SF-CANCEL')->assertDontSee('SF-PAID-21');
         $this->get('/admin/search?q=SF-PAID')->assertOk()->assertJsonFragment(['url' => url('admin/orders/'.$order->id)]);
         $url = '/admin/orders/'.$order->id;

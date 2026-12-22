@@ -2,6 +2,7 @@
 
 return [
     'midtrans' => [
+        'notification_url' => env('MIDTRANS_NOTIFICATION_URL', rtrim(env('APP_URL', ''), '/').'/midtrans/callback'),
         'server_key' => env('MIDTRANS_SERVER_KEY'),
         'client_key' => env('MIDTRANS_CLIENT_KEY'),
         'production' => env('MIDTRANS_IS_PRODUCTION', true),

@@ -20,7 +20,7 @@ foreach($cart as $item){
 @endphp
 
 <!-- MIDTRANS -->
-<script src="https://app.midtrans.com/snap/snap.js"
+<script src="https://{{ config('services.midtrans.production') ? 'app' : 'app.sandbox' }}.midtrans.com/snap/snap.js"
   data-client-key="{{ config('services.midtrans.client_key') }}"></script>
 
 <div class="max-w-7xl mx-auto px-6 py-16 grid lg:grid-cols-2 gap-16 text-white">

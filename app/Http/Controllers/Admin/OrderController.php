@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\BiteshipService;
+use App\Services\PaymentService;
 use Illuminate\Http\Request;
 
 class OrderController extends Controller
@@ -17,9 +18,7 @@ class OrderController extends Controller
             'stage' => 'nullable|string|max:100',
         ]);
 
-        // Preserve the existing exclusion of checkouts still pending on both fields.
-        $query = Order::where(fn ($q) => $q->where('payment_status', '!=', 'pending')
-            ->orWhere('status', '!=', 'pending'));
+        $query = Order::query();
         $counts = (clone $query)->selectRaw('status, COUNT(*) as amount')->groupBy('status')->pluck('amount', 'status');
         $payments = (clone $query)->distinct()->pluck('payment_status');
         $stages = collect(['pending', 'paid', 'shipped', 'completed', 'cancelled'])->merge($counts->keys())->unique();
@@ -56,6 +55,28 @@ class OrderController extends Controller
         $order->load('items');
 
         return view($request->ajax() ? 'admin.orders.detail' : 'admin.orders.show', compact('order'));
+    }
+
+    public function syncPayment(Request $request, Order $order, PaymentService $payments)
+    {
+        $redirect = redirect()->route('orders.show', $order);
+        if (! $order->canSyncPayment()) {
+            return $redirect->with('error', 'Only pending Superflame payments can be synced.');
+        }
+        $request->validate(['verified' => 'accepted']);
+        try {
+            $status = $payments->sync($order);
+        } catch (\Throwable $e) {
+            logger()->warning('Manual payment sync failed', ['order_id' => $order->id, 'exception' => $e::class]);
+
+            return $redirect->with('error', 'Could not verify this payment with Midtrans. Check the transaction before retrying.');
+        }
+
+        return $redirect->with('success', match ($status) {
+            'paid' => 'Midtrans confirmed payment. Check shipping below.',
+            'failed' => 'Midtrans reported a failed or cancelled payment.',
+            default => 'Midtrans has not confirmed payment yet.',
+        });
     }
 
     public function retryBiteship(Request $request, Order $order, BiteshipService $shipping)

@@ -3,7 +3,7 @@
 <head>
   <title>Payment</title>
 
-  <script src="https://app.sandbox.midtrans.com/snap/snap.js"
+  <script src="https://{{ config('services.midtrans.production') ? 'app' : 'app.sandbox' }}.midtrans.com/snap/snap.js"
     data-client-key="{{ config('services.midtrans.client_key') }}"></script>
 </head>
 

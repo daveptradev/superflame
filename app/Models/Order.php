@@ -7,9 +7,17 @@ use Illuminate\Database\Eloquent\Model;
 class Order extends Model
 {
     protected $casts = [
+        'payment_sync_at' => 'datetime',
         'biteship_retry_at' => 'datetime',
         'biteship_attempts' => 'integer',
     ];
+
+    public function canSyncPayment(): bool
+    {
+        return $this->payment_status === 'pending'
+            && $this->status === 'pending'
+            && str_starts_with((string) $this->midtrans_order_id, 'SFLAME-');
+    }
 
     public function needsShipment(): bool
     {

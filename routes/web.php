@@ -685,13 +685,8 @@ Route::get('/email/verify/{id}/{hash}', function ($id, $hash) {
 
 
 // resend email
-Route::post('/email/verification-notification', function (Request $request) {
-
-    $request->user()->sendEmailVerificationNotification();
-
-    return back()->with('message', 'Verification link sent!');
-
-})->middleware(['auth', 'throttle:6,1'])->name('verification.send');
+Route::post('/email/verification-notification', [AuthController::class, 'resendVerification'])
+    ->middleware(['auth', 'throttle:6,1'])->name('verification.send');
 
 Route::get('/test-midtrans', function () {
 

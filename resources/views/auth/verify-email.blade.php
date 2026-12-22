@@ -11,8 +11,16 @@
         </h1>
 
         <p class="text-gray-400 mb-6">
-            We have sent a verification link to your email.
-            Please verify your account before logging in.
+            @if (session('verificationFailed'))
+                <span role="alert" class="text-red-400">
+                    Your account is saved, but we couldn’t send the verification email.
+                    Please try again in a few minutes using the button below.
+                </span>
+            @elseif (session()->has('verificationFailed'))
+                We sent a verification link to your email. Check your inbox and spam folder.
+            @else
+                Please verify your email address. If you haven’t received a link, request another one below.
+            @endif
         </p>
 
         <form method="POST" action="{{ route('verification.send') }}">

@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Auth\Events\Registered;
+use Throwable;
 
 class AuthController extends Controller
 {
@@ -31,14 +32,16 @@ class AuthController extends Controller
             if (!$existingUser->hasVerifiedEmail()) {
 
                 // kirim ulang email verify
-                $existingUser->sendEmailVerificationNotification();
+                if (!$this->sendVerification($existingUser)) {
+                    return back()
+                        ->withErrors(['email' => 'Email verifikasi gagal dikirim. Silakan coba daftar lagi beberapa saat lagi.'])
+                        ->withInput($request->only('name', 'email'))
+                        ->with('switchToRegister', true);
+                }
 
                 return back()
-                    ->withErrors([
-                        'email' => 'Email sudah terdaftar tetapi belum diverifikasi. Link verifikasi baru telah dikirim.'
-                    ])
-                    ->withInput()
-                    ->with('switchToLogin', true);
+                    ->with('registerSuccess', true)
+                    ->with('successMessage', 'Link verifikasi baru telah dikirim. Silakan cek email.');
             }
 
             // kalau email SUDAH VERIFIED
@@ -46,7 +49,7 @@ class AuthController extends Controller
                 ->withErrors([
                     'email' => 'Email sudah terdaftar. Silakan login.'
                 ])
-                ->withInput()
+                ->withInput($request->only('email'))
                 ->with('switchToLogin', true);
         }
 
@@ -57,15 +60,40 @@ class AuthController extends Controller
             'password' => bcrypt($request->password)
         ]);
 
-        // 🔥 KIRIM EMAIL VERIFIKASI
-        event(new Registered($user));
-        
-        // 🔥 LOGIN SEMENTARA
+        $sent = $this->sendVerification($user, newlyRegistered: true);
         Auth::login($user);
 
-        return redirect('/email/verify');
+        return redirect()->route('verification.notice')
+            ->with('verificationFailed', !$sent);
     }
 
+    public function resendVerification(Request $request)
+    {
+        if ($request->user()->hasVerifiedEmail()) {
+            return redirect('/');
+        }
+
+        return redirect()->route('verification.notice')
+            ->with('verificationFailed', !$this->sendVerification($request->user()));
+    }
+
+    private function sendVerification(User $user, bool $newlyRegistered = false): bool
+    {
+        try {
+            if ($newlyRegistered) {
+                // Laravel sends the first verification email through this event.
+                event(new Registered($user));
+            } else {
+                $user->sendEmailVerificationNotification();
+            }
+
+            return true;
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return false;
+        }
+    }
 
     // =========================
     // LOGIN
@@ -85,7 +113,7 @@ class AuthController extends Controller
 
             return back()
                 ->with('switchToRegister', true)
-                ->withInput()
+                ->withInput($request->only('email'))
                 ->withErrors([
                     'email' => 'Email tidak terdaftar. Silakan buat akun terlebih dahulu.'
                 ]);
@@ -98,7 +126,7 @@ class AuthController extends Controller
                 ->withErrors([
                     'password' => 'Password salah'
                 ])
-                ->withInput()
+                ->withInput($request->only('email'))
                 ->with('openAuth', true);
         }
 
@@ -111,7 +139,7 @@ class AuthController extends Controller
                 ->withErrors([
                     'email' => 'Silakan verifikasi email terlebih dahulu.'
                 ])
-                ->withInput()
+                ->withInput($request->only('email'))
                 ->with('openAuth', true);
         }
 

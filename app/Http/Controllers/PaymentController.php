@@ -10,8 +10,8 @@ class PaymentController extends Controller
 {
     public function checkout(Request $request)
     {
-        Config::$serverKey = env('MIDTRANS_SERVER_KEY');
-        Config::$isProduction = env('MIDTRANS_IS_PRODUCTION', true);
+        Config::$serverKey = config('services.midtrans.server_key');
+        Config::$isProduction = config('services.midtrans.production');
         Config::$isSanitized = true;
         Config::$is3ds = true;
 

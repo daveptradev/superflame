@@ -6,6 +6,21 @@ use Illuminate\Database\Eloquent\Model;
 
 class Order extends Model
 {
+    protected $casts = [
+        'biteship_retry_at' => 'datetime',
+        'biteship_attempts' => 'integer',
+    ];
+
+    public function needsShipment(): bool
+    {
+        return $this->payment_status === 'paid'
+            && in_array($this->status, ['paid', 'pending'], true)
+            && blank($this->biteship_order_id)
+            && blank($this->tracking_number)
+            && in_array($this->shipping_status, [null, '', 'pending'], true)
+            && filled($this->midtrans_order_id);
+    }
+
     protected $fillable = [
 
         // USER

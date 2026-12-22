@@ -35,6 +35,30 @@
         @foreach(['Delivery'=>'delivery_type','Courier'=>'courier','Service'=>'courier_service','Tracking number'=>'tracking_number','Shipping status'=>'shipping_status','Biteship ID'=>'biteship_order_id'] as $label=>$field)
             <div class="bar line"><span>{{ $label }}</span><span>{{ $order->$field ?: '—' }}</span></div>
         @endforeach
+        @if($order->biteship_error)
+            <div class="error" role="alert">
+                <strong>Biteship · Attempt {{ $order->biteship_attempts }}</strong>
+                <p>{{ $order->biteship_error }}</p>
+            </div>
+        @endif
+        @if($order->needsShipment())
+            @if($order->biteship_retry_at && $order->biteship_error)
+                <p>Automatic retry due {{ $order->biteship_retry_at->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB</p>
+            @endif
+            @if($order->biteship_retry_at?->isFuture() && !$order->biteship_error)
+                <p>Contacting Biteship. Refresh to check the result.</p>
+            @else
+                <form class="retry-shipment" method="post" action="{{ url('admin/orders/'.$order->id.'/retry-biteship') }}">
+                    @csrf
+                    <input type="hidden" name="attempt" value="{{ $order->biteship_attempts }}">
+                    <label class="flex">
+                        <input type="checkbox" name="verified" value="1" required>
+                        I checked Biteship and confirmed there is no existing shipment for this order.
+                    </label>
+                    <button class="btn" type="submit">Retry Biteship</button>
+                </form>
+            @endif
+        @endif
     </div>
 </article>
 <footer class="flex">

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Services\BiteshipService;
 use Illuminate\Http\Request;
 
 class OrderController extends Controller
@@ -55,6 +56,17 @@ class OrderController extends Controller
         $order->load('items');
 
         return view($request->ajax() ? 'admin.orders.detail' : 'admin.orders.show', compact('order'));
+    }
+
+    public function retryBiteship(Request $request, Order $order, BiteshipService $shipping)
+    {
+        $request->validate(['attempt' => 'required|integer|min:0', 'verified' => 'accepted']);
+        $ok = $shipping->attempt($order->id, $request->integer('attempt'));
+
+        return redirect()->route('orders.show', $order)->with(
+            $ok ? 'success' : 'error',
+            $ok ? 'Biteship shipment confirmed.' : 'Shipment not created by this request. Check the shipping details below.'
+        );
     }
 
     public function update(Request $request, Order $order)

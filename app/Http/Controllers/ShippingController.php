@@ -15,7 +15,7 @@ class ShippingController extends Controller
     
     $response = Http::withHeaders([
 
-    'Authorization' => env('BITESHIP_API_KEY'),
+    'Authorization' => config('services.biteship.key'),
 
     'Content-Type' => 'application/json',
 

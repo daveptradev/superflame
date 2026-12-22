@@ -2,391 +2,134 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Mail\PaymentSuccessMail;
+use App\Mail\ShippingTrackingMail;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductSize;
-use Illuminate\Support\Facades\Http;
+use App\Services\BiteshipService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use App\Mail\PaymentSuccessMail;
-use App\Mail\ShippingTrackingMail;
+
+use function Illuminate\Support\defer;
 
 class MidtransCallbackController extends Controller
 {
-    public function handle(Request $request)
+    public function handle(Request $request, BiteshipService $shipping)
     {
-        \Log::info('MIDTRANS CALLBACK', $request->all());
-        
-        $serverKey = env('MIDTRANS_SERVER_KEY');
+        $data = $request->validate([
+            'order_id' => 'required|string',
+            'status_code' => 'required',
+            'gross_amount' => 'required|numeric',
+            'signature_key' => 'required|string',
+            'transaction_status' => 'required|string',
+        ]);
+        $key = config('services.midtrans.server_key');
+        abort_unless(filled($key), 503);
+        $signature = hash('sha512', $data['order_id'].$data['status_code'].$data['gross_amount'].$key);
+        abort_unless(hash_equals($signature, $data['signature_key']), 403);
 
-$hashed = hash(
-    "sha512",
-    $request->order_id .
-    $request->status_code .
-    $request->gross_amount .
-    $serverKey
-);
+        $paid = DB::transaction(function () use ($data, $request) {
+            $order = Order::where('midtrans_order_id', $data['order_id'])->lockForUpdate()->firstOrFail();
+            abort_unless((float) $data['gross_amount'] === (float) $order->total, 422);
+            if ($order->payment_status === 'paid') {
+                return null;
+            }
 
-if ($hashed != $request->signature_key) {
+            $status = $data['transaction_status'];
+            if (in_array($status, ['deny', 'expire', 'cancel'], true)) {
+                $order->update(['payment_status' => 'failed', 'status' => 'cancelled']);
 
-    return response()->json([
-        'message' => 'Invalid signature'
-    ], 403);
-}
+                return null;
+            }
+            if (! in_array($status, ['capture', 'settlement'], true)
+                || ($status === 'capture' && $request->fraud_status !== 'accept')) {
+                return null;
+            }
 
-        // =========================
-        // GET DATA
-        // =========================
+            $order->payment_status = 'paid';
+            if (! in_array($order->status, ['shipped', 'completed'], true)) {
+                $order->status = 'paid';
+            }
+            // Persist dispatch intent atomically with payment and stock.
+            if ($order->needsShipment()) {
+                $order->biteship_retry_at = now();
+            }
+            $order->save();
+            foreach ($order->items()->orderBy('product_id')->get() as $item) {
+                $size = ProductSize::where('product_id', $item->product_id)
+                    ->where('size', $item->size)->lockForUpdate()->first();
+                $product = Product::lockForUpdate()->find($item->product_id);
+                foreach (array_filter([$size, $product]) as $inventory) {
+                    $inventory->update(['stock' => max(0, $inventory->stock - $item->qty)]);
+                }
+            }
 
-        $orderId = $request->order_id;
+            return $order;
+        }, 3);
 
-        $transactionStatus =
-            $request->transaction_status;
+        if ($paid) {
+            defer(fn () => $shipping->attempt($paid->id));
+            defer(function () use ($paid) {
+                try {
+                    Mail::to($paid->email)->send(new PaymentSuccessMail($paid));
+                } catch (\Throwable $e) {
+                    \Log::error('Payment email failed', ['order_id' => $paid->id, 'exception' => $e::class]);
+                }
+            });
+        }
 
-        $fraudStatus =
-            $request->fraud_status;
+        return response()->json(['success' => true]);
+    }
 
-        // =========================
-        // FIND ORDER
-        // =========================
+    public function biteshipWebhook(Request $request)
+    {
+        $request->validate(['order_id' => 'required|string', 'status' => 'required|string']);
 
-        $order = Order::with('items')->where(
-            'midtrans_order_id',
-            $orderId
+        $biteshipOrderId =
+            $request->order_id;
+
+        $status =
+            strtolower($request->status);
+
+        $trackingNumber =
+            $request->courier_waybill_id
+            ?? $request->courier_tracking_id
+            ?? null;
+
+        $order = Order::where(
+            'biteship_order_id',
+            $biteshipOrderId
         )->first();
 
-        if (!$order) {
+        if (! $order) {
 
-            \Log::error('ORDER NOT FOUND', [
-                'order_id' => $orderId
-            ]);
-
-            return response()->json([
-                'message' => 'Order not found'
-            ], 404);
+            return response('ok', 200);
         }
 
-        // =========================
-        // SUCCESS
-        // =========================
+        $order->update([
 
-        if (
+            'shipping_status' => $status,
 
-            $transactionStatus == 'capture'
-
-            || $transactionStatus == 'settlement'
-        ) {
-
-            // CREDIT CARD FRAUD CHECK
-            if (
-
-                $transactionStatus == 'capture'
-
-                && $fraudStatus != 'accept'
-            ) {
-
-                return response()->json([
-                    'message' => 'Fraud detected'
-                ]);
-            }
-
-            // JANGAN DOUBLE PROCESS
-if ($order->payment_status != 'paid') {
-
-    // UPDATE STATUS
-    $order->update([
-
-        'payment_status' => 'paid',
-
-        'status' => 'paid'
-    ]);
-    
-    Mail::to($order->email)
-    ->send(
-        new PaymentSuccessMail($order)
-    );
-    
-    $this->createBiteshipOrder($order);
-
-    // =========================
-    // AUTO REDUCE STOCK
-    // =========================
-
-    foreach ($order->items as $item) {
-
-        // FIND PRODUCT SIZE
-        $productSize =
-            \App\Models\ProductSize::where(
-
-                'product_id',
-                $item->product_id
-
-            )->where(
-
-                'size',
-                $item->size
-
-            )->first();
-
-        // REDUCE SIZE STOCK
-        if ($productSize) {
-
-            $productSize->stock -= $item->qty;
-
-            // PREVENT NEGATIVE
-            if ($productSize->stock < 0) {
-
-                $productSize->stock = 0;
-            }
-
-            $productSize->save();
-        }
-
-        // UPDATE TOTAL PRODUCT STOCK
-        $product = \App\Models\Product::find(
-            $item->product_id
-        );
-
-        if ($product) {
-
-            $product->stock -= $item->qty;
-
-            // PREVENT NEGATIVE
-            if ($product->stock < 0) {
-
-                $product->stock = 0;
-            }
-
-            $product->save();
-        }
-    }
-}
-
-        }
-
-        // =========================
-        // PENDING
-        // =========================
-
-        else if ($transactionStatus == 'pending') {
-
-            $order->update([
-
-                'payment_status' => 'pending',
-
-                'status' => 'pending'
-            ]);
-        }
-
-        // =========================
-        // FAILED
-        // =========================
-
-        else if (
-
-            $transactionStatus == 'deny'
-
-            || $transactionStatus == 'expire'
-
-            || $transactionStatus == 'cancel'
-        ) {
-
-            $order->update([
-
-                'payment_status' => 'failed',
-
-                'status' => 'cancelled'
-            ]);
-        }
-
-        \Log::info('MIDTRANS UPDATED', [
-            'order_id' => $orderId,
-            'status' => $transactionStatus
+            'tracking_number' => $trackingNumber
+                ?? $order->tracking_number,
         ]);
 
-        return response()->json([
-            'success' => true
-        ]);
-    }
-    
-    private function createBiteshipOrder($order)
-{
-    $items = [];
+        if ($status === 'delivered') {
+            $order->update(['status' => 'completed']);
+        }
 
-    foreach ($order->items as $item) {
-
-        $items[] = [
-            "name" => $item->product_name,
-            "description" => "Size: {$item->size}",
-            "value" => (int) $item->price,
-            "quantity" => (int) $item->qty,
-            "weight" => 1000,
-        ];
-    }
-    
-        // COURIER MAPPING
-    $courierCompany =
-    strtolower($order->courier);
-
-    $courierType =
-    strtolower($order->courier_service);
-
-    try {
-
-    $response = Http::withHeaders([
-        'Authorization' => env('BITESHIP_API_KEY'),
-        'Content-Type' => 'application/json',
-    ])->post('https://api.biteship.com/v1/orders', [
-
-    // SHIPPER
-    "shipper_contact_name" => "SUPERFLAME",
-    "shipper_contact_phone" => "085353910413",
-    "shipper_contact_email" => "[email protected]",
-    "shipper_organization" => "SUPERFLAME",
-
-    // PICKUP
-    "origin_contact_name" => "SUPERFLAME",
-    "origin_contact_phone" => "085353910413",
-    "origin_address" => "Jl. Gebang Lama E No.30 blok e, Jetis, Wedomartani, Kec. Ngemplak, Kabupaten Sleman, Daerah Istimewa Yogyakarta 55584",
-    "origin_postal_code" => 55584,
-
-    // CUSTOMER
-    "destination_contact_name" =>
-        $order->first_name . ' ' . $order->last_name,
-
-    "destination_contact_phone" =>
-        $order->phone,
-
-    "destination_address" =>
-        $order->address,
-
-    "destination_postal_code" =>
-        $order->postal_code,
-
-     // COURIER
-    "courier_company" => $courierCompany,
-    
-    "courier_type" => $courierType,
-
-    "delivery_type" => "now",
-
-    // DELIVERY
-
-    // ITEMS
-    "items" => $items,
-
-    // REFERENCE
-    "reference_id" =>
-    $order->midtrans_order_id . '-' . time(),
-]);
-    $data = $response->json();
-
-    \Log::info('BITESHIP RESPONSE', [
-        'status' => $response->status(),
-        'body' => $data,
-    ]);
-
-    if (!$response->successful()) {
-
-        \Log::error('BITESHIP ERROR', [
-            'status' => $response->status(),
-            'body' => $data,
-        ]);
-    }
-
-    if ($response->successful()) {
-
-    \Log::info('BITESHIP DATA', $data);
-
-    $order->update([
-
-        'biteship_order_id' =>
-
-            $data['id']
-
-            ?? $data['order_id']
-
-            ?? null,
-
-        'shipping_status' =>
-
-            $data['status']
-
-            ?? 'waiting_pickup',
-    ]);
-    
-}
-
-} catch (\Exception $e) {
-
-    \Log::error('BITESHIP EXCEPTION', [
-        'message' => $e->getMessage()
-    ]);
-}
-}
-
-public function biteshipWebhook(Request $request)
-{
-    \Log::info('BITESHIP WEBHOOK', $request->all());
-
-    $biteshipOrderId =
-        $request->order_id;
-
-    $status =
-        strtolower($request->status);
-
-    $trackingNumber =
-        $request->courier_waybill_id
-        ?? $request->courier_tracking_id
-        ?? null;
-
-    $order = Order::where(
-        'biteship_order_id',
-        $biteshipOrderId
-    )->first();
-
-    if (!$order) {
+        if ($trackingNumber && ! $order->tracking_email_sent) {
+            defer(function () use ($order) {
+                $current = $order->fresh();
+                if ($current && ! $current->tracking_email_sent) {
+                    Mail::to($current->email)->send(new ShippingTrackingMail($current));
+                    $current->update(['tracking_email_sent' => true]);
+                }
+            });
+        }
 
         return response('ok', 200);
     }
-
-    $order->update([
-
-        'shipping_status' => $status,
-
-        'tracking_number' =>
-            $trackingNumber
-            ?? $order->tracking_number,
-    ]);
-    
-    // KIRIM EMAIL RESI HANYA SEKALI
-    if (
-        $trackingNumber
-        &&
-        !$order->tracking_email_sent
-    ) {
-    
-        Mail::to($order->email)
-            ->send(
-                new ShippingTrackingMail(
-                    $order->fresh()
-                )
-            );
-    
-        $order->update([
-            'tracking_email_sent' => true
-        ]);
-    }
-
-    if ($status == 'delivered') {
-
-        $order->update([
-            'status' => 'completed'
-        ]);
-    }
-
-    return response('ok', 200);
-}
-       
-
 }

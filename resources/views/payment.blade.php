@@ -4,7 +4,7 @@
   <title>Payment</title>
 
   <script src="https://app.sandbox.midtrans.com/snap/snap.js"
-    data-client-key="{{ env('MIDTRANS_CLIENT_KEY') }}"></script>
+    data-client-key="{{ config('services.midtrans.client_key') }}"></script>
 </head>
 
 <body style="background:black; color:white; display:flex; justify-content:center; align-items:center; height:100vh;">

@@ -49,8 +49,8 @@ Route::post('api/binderbyte/get-costs', function (Request $request) {
 
 Route::post('/snap/token', function (Request $request) {
 
-    Config::$serverKey = env('MIDTRANS_SERVER_KEY');
-    Config::$isProduction = env('MIDTRANS_IS_PRODUCTION', true);
+    Config::$serverKey = config('services.midtrans.server_key');
+    Config::$isProduction = config('services.midtrans.production');
     Config::$isSanitized = true;
     Config::$is3ds = true;
 
@@ -254,7 +254,7 @@ Route::get('/api/location', function (Request $request) {
 
         $response = Http::withHeaders([
 
-            'Authorization' => env('BITESHIP_API_KEY'),
+            'Authorization' => config('services.biteship.key'),
             'Content-Type' => 'application/json',
 
         ])->get(
@@ -563,24 +563,6 @@ Route::post(
 
 
 
-Route::get('/test-biteship', function () {
-
-    $order = \App\Models\Order::with('items')
-        ->latest()
-        ->first();
-
-    $controller =
-        new \App\Http\Controllers\MidtransCallbackController;
-
-    $reflection = new ReflectionClass($controller);
-
-    $method = $reflection->getMethod('createBiteshipOrder');
-
-    $method->setAccessible(true);
-
-    return $method->invoke($controller, $order);
-});
-
 Route::post('/api/fake-shipping', function (Request $request) {
 
     $city = strtolower($request->city);
@@ -688,12 +670,6 @@ Route::get('/email/verify/{id}/{hash}', function ($id, $hash) {
 Route::post('/email/verification-notification', [AuthController::class, 'resendVerification'])
     ->middleware(['auth', 'throttle:6,1'])->name('verification.send');
 
-Route::get('/test-midtrans', function () {
-
-    return env('MIDTRANS_SERVER_KEY');
-
-});
-
 Route::middleware(['auth', 'admin'])
     ->prefix('admin')
     ->group(function () {
@@ -725,6 +701,9 @@ Route::middleware(['auth', 'admin'])
         | ORDERS
         |--------------------------------------------------------------------------
         */
+
+        Route::post('orders/{order}/retry-biteship', [OrderController::class, 'retryBiteship'])
+            ->middleware('throttle:5,1');
 
         Route::resource('orders', OrderController::class)
     ->only(['index', 'show', 'update']);

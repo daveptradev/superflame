@@ -7,10 +7,18 @@ use Illuminate\Database\Eloquent\Model;
 class Order extends Model
 {
     protected $casts = [
+        'biteship_sync_at' => 'datetime',
         'payment_sync_at' => 'datetime',
         'biteship_retry_at' => 'datetime',
         'biteship_attempts' => 'integer',
     ];
+
+    public function courierLabel(): string
+    {
+        $code = strtoupper((string) $this->courier);
+
+        return $code === 'JNT' ? 'J&T' : $code;
+    }
 
     public function canSyncPayment(): bool
     {

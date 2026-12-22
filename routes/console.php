@@ -2,6 +2,7 @@
 
 use App\Models\Order;
 use App\Services\BiteshipService;
+use App\Services\BiteshipSyncService;
 use App\Services\PaymentService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -67,3 +68,32 @@ Artisan::command('midtrans:sync', function (PaymentService $payments) {
 })->purpose('Check pending Superflame payments with Midtrans');
 
 Schedule::command('midtrans:sync')->everyMinute()->withoutOverlapping(10);
+
+Artisan::command('biteship:sync', function (BiteshipSyncService $sync) {
+    $orders = Order::where('biteship_sync_at', '<=', now())
+        ->whereNotNull('biteship_order_id')->where('biteship_order_id', '!=', '')
+        ->where('payment_status', 'paid')->whereIn('status', ['pending', 'paid', 'shipped'])
+        ->orderBy('biteship_sync_at')->limit(20)->get();
+
+    foreach ($orders as $order) {
+        // Leave a retry scheduled even if the worker exits during the GET.
+        $claimed = Order::whereKey($order->id)->where('biteship_sync_at', '<=', now())
+            ->update(['biteship_sync_at' => now()->addMinutes(5)]);
+        if (! $claimed) {
+            continue;
+        }
+        try {
+            if ($sync->sync($order)) {
+                continue;
+            }
+        } catch (Throwable $e) {
+            logger()->warning('Biteship sync failed', ['order_id' => $order->id, 'exception' => $e::class]);
+        }
+
+        Order::whereKey($order->id)->where('biteship_order_id', $order->biteship_order_id)
+            ->whereNotNull('biteship_sync_at')
+            ->update(['biteship_error' => 'Unable to verify shipment details. Automatic sync will retry.']);
+    }
+})->purpose('Refresh existing Biteship shipments without creating orders');
+
+Schedule::command('biteship:sync')->everyMinute()->withoutOverlapping(10);

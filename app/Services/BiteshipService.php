@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Log;
 
 class BiteshipService
 {
+    public function __construct(private BiteshipSyncService $sync) {}
+
     private const DELAYS = [1, 5, 15];
 
     public function attempt(int $id, ?int $manualAttempt = null): bool
@@ -83,20 +85,21 @@ class BiteshipService
         }
 
         $shipmentId = $duplicate ? ($shipment['order_id'] ?? null) : ($shipment['id'] ?? $shipment['order_id'] ?? null);
+        if (filled($shipment['reference_id'] ?? null) && $shipment['reference_id'] !== $order->midtrans_order_id) {
+            return $this->failed($order, 'Unexpected shipment reference. Check Biteship before retrying.', false);
+        }
         if (! is_string($shipmentId) || blank($shipmentId)) {
             return $this->failed($order, 'Biteship did not return an order ID. Verify the reference.', ! $duplicate);
         }
-        $values = [
-            'biteship_order_id' => $shipmentId,
-            'shipping_status' => $duplicate ? 'created' : ($shipment['status'] ?? 'waiting_pickup'),
-            'biteship_retry_at' => null,
-            'biteship_error' => null,
-        ];
-        if ($duplicate && filled($shipment['waybill_id'] ?? null)) {
-            $values['tracking_number'] = $shipment['waybill_id'];
+        if ($duplicate) {
+            $shipment = [
+                'status' => 'created',
+                'courier' => ['waybill_id' => $shipment['waybill_id'] ?? null],
+            ];
         }
+        $shipment['id'] = $shipmentId;
 
-        return $this->finish($order, $values);
+        return $this->sync->saveShipment($order, $shipment, true);
     }
 
     private function finish(Order $order, array $values): bool

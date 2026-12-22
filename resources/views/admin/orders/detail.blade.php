@@ -43,12 +43,29 @@
     </div>
     <div class="block">
         <h3>Shipping</h3><p>{{ $order->address }}</p><p>{{ $order->province }} {{ $order->postal_code }}</p>
-        @foreach(['Delivery'=>'delivery_type','Courier'=>'courier','Service'=>'courier_service','Tracking number'=>'tracking_number','Shipping status'=>'shipping_status','Biteship ID'=>'biteship_order_id'] as $label=>$field)
-            <div class="bar line"><span>{{ $label }}</span><span>{{ $order->$field ?: '—' }}</span></div>
+        @foreach([
+            'Delivery' => ucfirst((string) $order->delivery_type),
+            'Courier' => $order->courierLabel(),
+            'Service' => strtoupper((string) $order->courier_service),
+            'Tracking number' => $order->tracking_number,
+            'Shipping status' => $order->shipping_status,
+            'Biteship ID' => $order->biteship_order_id,
+        ] as $label => $value)
+            <div class="bar line"><span>{{ $label }}</span><span>{{ $value ?: '—' }}</span></div>
         @endforeach
+        @if($order->biteship_order_id)
+            @if(in_array($order->shipping_status, ['cancelled', 'canceled', 'rejected', 'courier_not_found', 'returned', 'disposed'], true))
+                <p class="error">Review this shipment. Payment status has not changed.</p>
+            @endif
+            <form method="post" action="{{ route('orders.sync-biteship', $order) }}">
+                @csrf
+                <button class="btn" type="submit">Sync Biteship</button>
+                <small>Refresh this shipment only. A newly available waybill can trigger a customer email.</small>
+            </form>
+        @endif
         @if($order->biteship_error)
             <div class="error" role="alert">
-                <strong>Biteship · Attempt {{ $order->biteship_attempts }}</strong>
+                <strong>Biteship · {{ $order->biteship_order_id ? 'Sync' : 'Attempt '.$order->biteship_attempts }}</strong>
                 <p>{{ $order->biteship_error }}</p>
             </div>
         @endif

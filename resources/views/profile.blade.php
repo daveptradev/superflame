@@ -249,6 +249,9 @@
                             Tracking Number
                         </p>
             
+                        @if($order->biteship_order_id && $order->shipping_status)
+                            <p class="text-xs text-gray-500 mb-1">{{ ucfirst(str_replace('_', ' ', $order->shipping_status)) }}</p>
+                        @endif
                         @if($order->tracking_number)
             
                             <p class="font-bold text-blue-600 break-all">
@@ -256,7 +259,7 @@
                             </p>
             
                             <p class="text-xs text-gray-500 mt-1">
-                                {{ strtoupper($order->courier) }}
+                                {{ $order->courierLabel() }}
                                 {{ strtoupper($order->courier_service) }}
                             </p>
             

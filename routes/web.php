@@ -516,6 +516,9 @@ Route::middleware(['auth', 'admin'])
         Route::post('orders/{order}/sync-payment', [OrderController::class, 'syncPayment'])
             ->middleware('throttle:5,1')->name('orders.sync-payment');
 
+        Route::post('orders/{order}/sync-biteship', [OrderController::class, 'syncBiteship'])
+            ->middleware('throttle:5,1')->name('orders.sync-biteship');
+
         Route::post('orders/{order}/retry-biteship', [OrderController::class, 'retryBiteship'])
             ->middleware('throttle:5,1');
 

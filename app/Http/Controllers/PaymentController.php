@@ -72,7 +72,7 @@ class PaymentController extends Controller
                 'shipping_cost' => $shipping_cost,
                 'courier' => $request->courier,
                 'courier_service' => $request->courier_service,
-                'delivery_type' => $request->delivery_type,
+                'delivery_type' => 'now',
                 'subtotal' => $subtotal,
                 'total' => $gross_amount,
                 'payment_status' => 'pending',

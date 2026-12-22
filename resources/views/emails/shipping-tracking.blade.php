@@ -3,7 +3,7 @@
 <p>Hi {{ $order->first_name }},</p>
 
 <p>
-Pesanan Anda telah dikirim.
+Nomor resi pesanan Anda sudah tersedia.
 </p>
 
 <p>
@@ -13,7 +13,7 @@ Pesanan Anda telah dikirim.
 
 <p>
 <b>Courier:</b><br>
-{{ strtoupper($order->courier) }}
+{{ $order->courierLabel() }}
 </p>
 
 <p>

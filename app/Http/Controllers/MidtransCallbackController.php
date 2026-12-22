@@ -2,13 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Mail\ShippingTrackingMail;
 use App\Models\Order;
+use App\Services\BiteshipSyncService;
 use App\Services\PaymentService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Mail;
-
-use function Illuminate\Support\defer;
 
 class MidtransCallbackController extends Controller
 {
@@ -35,51 +32,23 @@ class MidtransCallbackController extends Controller
 
     public function biteshipWebhook(Request $request)
     {
-        $request->validate(['order_id' => 'required|string', 'status' => 'required|string']);
-
-        $biteshipOrderId =
-            $request->order_id;
-
-        $status =
-            strtolower($request->status);
-
-        $trackingNumber =
-            $request->courier_waybill_id
-            ?? $request->courier_tracking_id
-            ?? null;
-
-        $order = Order::where(
-            'biteship_order_id',
-            $biteshipOrderId
-        )->first();
-
-        if (! $order) {
-
-            return response('ok', 200);
+        // Biteship sends an empty verification POST when registering the endpoint.
+        if (blank($request->getContent())) {
+            return response()->noContent();
         }
 
-        $order->update([
-
-            'shipping_status' => $status,
-
-            'tracking_number' => $trackingNumber
-                ?? $order->tracking_number,
-        ]);
-
-        if ($status === 'delivered') {
-            $order->update(['status' => 'completed']);
+        // Treat both status and waybill notifications as hints only. Never trust a
+        // public webhook to set the waybill, complete an order or trigger an email.
+        $id = $request->input('order_id') ?? $request->input('data.order_id');
+        if (is_string($id) && filled($id) && strlen($id) <= 255) {
+            Order::where('biteship_order_id', $id)
+                ->where('payment_status', 'paid')
+                ->whereIn('status', ['pending', 'paid', 'shipped'])
+                ->where(fn ($query) => $query->whereNull('shipping_status')->orWhereNotIn('shipping_status', BiteshipSyncService::STOP))
+                ->where(fn ($query) => $query->whereNull('biteship_sync_at')->orWhere('biteship_sync_at', '>', now()))
+                ->update(['biteship_sync_at' => now()]);
         }
 
-        if ($trackingNumber && ! $order->tracking_email_sent) {
-            defer(function () use ($order) {
-                $current = $order->fresh();
-                if ($current && ! $current->tracking_email_sent) {
-                    Mail::to($current->email)->send(new ShippingTrackingMail($current));
-                    $current->update(['tracking_email_sent' => true]);
-                }
-            });
-        }
-
-        return response('ok', 200);
+        return response()->noContent();
     }
 }

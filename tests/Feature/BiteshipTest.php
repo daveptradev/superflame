@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\PaymentSuccessMail;
+use App\Mail\ShippingTrackingMail;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
@@ -161,5 +162,131 @@ class BiteshipTest extends TestCase
         Http::assertNothingSent();
         Mail::assertNothingSent();
         $this->assertSame('pending', $this->order->fresh()->payment_status);
+    }
+
+    private function shipment(string $status = 'confirmed', ?string $waybill = 'JO-TEST'): array
+    {
+        return [
+            'success' => true, 'id' => 'SHIP', 'reference_id' => 'LOCAL-TEST',
+            'status' => $status, 'delivery' => ['type' => 'now'],
+            'courier' => ['company' => 'jnt', 'type' => 'ez', 'tracking_id' => 'INTERNAL', 'waybill_id' => $waybill],
+        ];
+    }
+
+    public function test_create_maps_nested_fields_and_shows_public_waybill_in_admin_and_profile(): void
+    {
+        $this->freezeTime();
+        Mail::fake();
+        Http::fakeSequence()->push($this->shipment());
+        $this->notifyPayment()->assertOk();
+        $order = $this->order->refresh();
+        $this->assertSame('now', $order->delivery_type);
+        $this->assertSame('JO-TEST', $order->tracking_number);
+        $this->assertSame('paid', $order->status);
+        $this->assertTrue($order->biteship_sync_at->equalTo(now()->addMinutes(30)->startOfSecond()));
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $this->get('/admin/orders/'.$order->id)->assertOk()->assertSee('Sync Biteship')
+            ->assertDontSee('Retry Biteship')->assertSee('J&T')->assertSee('EZ')->assertSee('Now')->assertSee('JO-TEST');
+        $this->actingAs(User::factory()->create(['email' => $order->email]));
+        $this->get('/profile')->assertOk()->assertSee('JO-TEST')->assertSee('Confirmed')->assertDontSee('INTERNAL');
+        Mail::assertSent(ShippingTrackingMail::class, 1);
+    }
+
+    public function test_scheduler_waits_for_waybill_then_tracks_to_delivery_without_regression(): void
+    {
+        $this->freezeTime();
+        Mail::fake();
+        Http::fakeSequence()->push($this->shipment('confirmed', null))
+            ->push($this->shipment('pickingUp'))->push($this->shipment('inTransit'))
+            ->push($this->shipment('confirmed', null))->push($this->shipment('delivered'));
+        $this->notifyPayment()->assertOk();
+        $order = $this->order->refresh();
+        $this->assertNull($order->tracking_number);
+        Mail::assertNotSent(ShippingTrackingMail::class);
+        foreach ([[5, 'picking_up', 'paid'], [30, 'in_transit', 'shipped'], [60, 'in_transit', 'shipped'], [60, 'delivered', 'completed']] as [$minutes, $shipping, $stage]) {
+            $this->assertTrue($order->biteship_sync_at->equalTo(now()->addMinutes($minutes)->startOfSecond()));
+            $this->travel($minutes)->minutes();
+            $this->artisan('biteship:sync')->assertSuccessful();
+            $this->assertSame($shipping, $order->refresh()->shipping_status);
+            $this->assertSame($stage, $order->status);
+            $this->assertSame('JO-TEST', $order->tracking_number);
+        }
+        $this->assertNull($order->biteship_sync_at);
+        $this->travel(2)->days();
+        $this->artisan('biteship:sync')->assertSuccessful();
+        Http::assertSentCount(5);
+        Mail::assertSent(ShippingTrackingMail::class, 1);
+    }
+
+    public function test_existing_order_sync_is_admin_only_and_never_creates_another_shipment(): void
+    {
+        Mail::fake();
+        Http::fakeSequence()->push(['id' => 'OTHER'] + $this->shipment())
+            ->push(['reference_id' => 'OTHER'] + $this->shipment())
+            ->push($this->shipment())->push($this->shipment('cancelled'));
+        $this->order->update(['status' => 'paid', 'payment_status' => 'paid', 'biteship_order_id' => 'SHIP']);
+        $url = '/admin/orders/'.$this->order->id.'/sync-biteship';
+        $this->actingAs(User::factory()->create())->post($url)->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $this->post($url)->assertSessionHas('error');
+        $this->post($url)->assertSessionHas('error');
+        $this->assertNull($this->order->refresh()->tracking_number);
+        $this->post($url)->assertSessionHas('success');
+        $this->assertSame('JO-TEST', $this->order->refresh()->tracking_number);
+        $this->assertSame('now', $this->order->delivery_type);
+        $this->post($url)->assertSessionHas('success');
+        $this->assertNull($this->order->refresh()->biteship_sync_at);
+        $this->assertSame('paid', $this->order->payment_status);
+        $this->assertSame('cancelled', $this->order->shipping_status);
+        $this->assertSame(10, $this->product->fresh()->stock);
+        Http::assertSentCount(4);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertSame('GET', $request->method());
+            $this->assertSame('https://api.biteship.com/v1/orders/SHIP', $request->url());
+        }
+        Mail::assertSent(ShippingTrackingMail::class, 1);
+    }
+
+    public function test_tracking_mail_failure_never_causes_shipping_to_be_recreated(): void
+    {
+        Http::fakeSequence()->push($this->shipment())->push($this->shipment());
+        $mailer = Mail::getFacadeRoot();
+        Mail::shouldReceive('to')->andThrow(new \RuntimeException('Mail unavailable'));
+        $this->notifyPayment()->assertOk();
+        $this->assertSame('SHIP', $this->order->refresh()->biteship_order_id);
+        $this->assertFalse((bool) $this->order->tracking_email_sent);
+        $this->assertNull($this->order->biteship_retry_at);
+        $this->travel(31)->minutes();
+        $this->artisan('biteship:retry')->assertSuccessful();
+        Http::assertSentCount(1);
+        Mail::swap($mailer);
+        Mail::fake();
+        $this->artisan('biteship:sync')->assertSuccessful();
+        Mail::assertSent(ShippingTrackingMail::class, 1);
+        $this->assertTrue((bool) $this->order->refresh()->tracking_email_sent);
+    }
+
+    public function test_webhooks_only_schedule_verified_lookup_and_failed_lookup_retries(): void
+    {
+        Mail::fake();
+        Http::fakeSequence()->pushStatus(503)->push($this->shipment('picked'));
+        $this->order->update(['payment_status' => 'paid', 'status' => 'paid', 'biteship_order_id' => 'SHIP']);
+        $this->post('/api/biteship/webhook')->assertNoContent();
+        foreach (['order.waybill_id', 'order.status', 'order.status'] as $event) {
+            $this->postJson('/api/biteship/webhook', [
+                'event' => $event, 'order_id' => 'SHIP', 'courier_waybill_id' => 'UNVERIFIED',
+            ])->assertNoContent();
+        }
+        $this->assertNull($this->order->refresh()->tracking_number);
+        $this->artisan('biteship:sync')->assertSuccessful();
+        $this->assertNotNull($this->order->refresh()->biteship_error);
+        $this->artisan('biteship:retry')->assertSuccessful();
+        Http::assertSentCount(1);
+        $this->travel(6)->minutes();
+        $this->artisan('biteship:sync')->assertSuccessful();
+        $this->assertSame('JO-TEST', $this->order->refresh()->tracking_number);
+        $this->assertNull($this->order->biteship_error);
+        $this->assertSame('shipped', $this->order->status);
+        Mail::assertSent(ShippingTrackingMail::class, 1);
     }
 }

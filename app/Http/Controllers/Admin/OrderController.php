@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\BiteshipService;
+use App\Services\BiteshipSyncService;
 use App\Services\PaymentService;
 use Illuminate\Http\Request;
 
@@ -77,6 +78,21 @@ class OrderController extends Controller
             'failed' => 'Midtrans reported a failed or cancelled payment.',
             default => 'Midtrans has not confirmed payment yet.',
         });
+    }
+
+    public function syncBiteship(Order $order, BiteshipSyncService $sync)
+    {
+        try {
+            $ok = $sync->sync($order);
+        } catch (\Throwable $e) {
+            logger()->warning('Biteship sync failed', ['order_id' => $order->id, 'exception' => $e::class]);
+            $ok = false;
+        }
+
+        return redirect()->route('orders.show', $order)->with(
+            $ok ? 'success' : 'error',
+            $ok ? 'Shipment details refreshed from Biteship.' : 'Could not verify the shipment with Biteship. No new shipment was requested.'
+        );
     }
 
     public function retryBiteship(Request $request, Order $order, BiteshipService $shipping)

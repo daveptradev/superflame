@@ -17,8 +17,7 @@ class ShippingTrackingMail extends Mailable
     public function build()
     {
         return $this
-            ->subject('Your Order Has Been Shipped')
+            ->subject('Your Superflame Tracking Number')
             ->view('emails.shipping-tracking');
     }
 }
-

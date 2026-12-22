@@ -705,6 +705,7 @@ Route::middleware(['auth', 'admin'])
         */
 
         Route::get('/dashboard', [DashboardController::class, 'index']);
+        Route::get('/search', [DashboardController::class, 'search']);
 
         /*
         |--------------------------------------------------------------------------

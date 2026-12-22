@@ -209,6 +209,10 @@ public function update(Request $request, Product $product)
         'name' => 'required',
 
         'price' => 'required|numeric',
+        'previous_sizes' => 'sometimes|array',
+        'previous_sizes.*' => 'integer|min:0',
+        'sizes' => 'sometimes|array',
+        'sizes.*' => 'required|integer|min:0',
 
         'image' => 'nullable|image|mimes:jpg,jpeg,png,webp',
 
@@ -243,56 +247,33 @@ $product->save();
     // UPDATE DATA
     // =========================
     
-    $totalStock = 0;
+    // Keep legacy totals and size IDs intact when only product details change.
+    \Illuminate\Support\Facades\DB::transaction(function () use ($request, $product) {
+        $existing = $product->sizes()->lockForUpdate()->get()->keyBy('size');
+        $changed = false;
+        $previous = $request->input('previous_sizes', []);
+        foreach ($request->input('sizes', []) as $size => $stock) {
+            // A sale may have changed inventory while this form was open.
+            if (isset($previous[$size]) && (int) $previous[$size] === (int) $stock) {
+                continue;
+            }
+            $row = $existing->get($size);
+            if ((int) ($row?->stock ?? 0) === (int) $stock) {
+                continue;
+            }
 
-if ($request->sizes) {
+            $product->sizes()->updateOrCreate(['size' => $size], ['stock' => (int) $stock]);
+            $changed = true;
+        }
 
-    foreach ($request->sizes as $stock) {
-
-        $totalStock += (int) $stock;
-    }
-}
-
-    $product->update([
-
-        'name' => $request->name,
-
-        'slug' => Str::slug($request->name),
-
-        'description' => $request->description,
-
-        'price' => $request->price,
-        
-        'saleprice' => $request->saleprice,
-
-        'category' => $request->category,
-
-        // 'size_chart' => $request->size_chart,
-        
-        'stock' => $totalStock,
-    ]);
-    
-// =========================
-// UPDATE PRODUCT SIZES
-// =========================
-
-if ($request->has('sizes')) {
-
-    // DELETE OLD SIZES
-    $product->sizes()->delete();
-
-    foreach ($request->sizes as $size => $stock) {
-
-        ProductSize::create([
-
-            'product_id' => $product->id,
-
-            'size' => $size,
-
-            'stock' => $stock ?? 0,
-        ]);
-    }
-}
+        if ($changed) {
+            $product->stock = $product->sizes()->sum('stock');
+        }
+        if ($request->name !== $product->name) {
+            $product->slug = Str::slug($request->name);
+        }
+        $product->update($request->only(['name', 'description', 'price', 'saleprice', 'category']));
+    });
 
 if ($request->hasFile('size_chart')) {
     

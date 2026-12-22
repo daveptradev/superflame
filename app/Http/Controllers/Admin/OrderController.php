@@ -3,62 +3,64 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-
-use Illuminate\Http\Request;
-
 use App\Models\Order;
+use Illuminate\Http\Request;
 
 class OrderController extends Controller
 {
-
-    // =========================
-    // INDEX
-    // =========================
-
-    public function index()
+    public function index(Request $request)
     {
-    
-        $orders = Order::where(function ($query) {
-    
-            $query->where('payment_status', '!=', 'pending')
-                  ->orWhere('status', '!=', 'pending');
-    
-        })->latest()->get();
-    
-        return view('admin.orders.index', compact('orders'));
+        $request->validate([
+            'q' => 'nullable|string|max:100',
+            'payment' => 'nullable|string|max:100',
+            'stage' => 'nullable|string|max:100',
+        ]);
+
+        // Preserve the existing exclusion of checkouts still pending on both fields.
+        $query = Order::where(fn ($q) => $q->where('payment_status', '!=', 'pending')
+            ->orWhere('status', '!=', 'pending'));
+        $counts = (clone $query)->selectRaw('status, COUNT(*) as amount')->groupBy('status')->pluck('amount', 'status');
+        $payments = (clone $query)->distinct()->pluck('payment_status');
+        $stages = collect(['pending', 'paid', 'shipped', 'completed', 'cancelled'])->merge($counts->keys())->unique();
+
+        foreach (['stage' => 'status', 'payment' => 'payment_status'] as $key => $column) {
+            if ($request->filled($key)) {
+                $query->where($column, $request->input($key));
+            }
+        }
+        if ($request->filled('q')) {
+            foreach (preg_split('/\s+/', trim($request->input('q'))) as $word) {
+                $query->where(function ($q) use ($word) {
+                    foreach (['first_name', 'last_name', 'email', 'midtrans_order_id'] as $field) {
+                        $q->orWhere($field, 'like', "%$word%");
+                    }
+                    if (ctype_digit(ltrim($word, '#'))) {
+                        $q->orWhere('id', (int) ltrim($word, '#'));
+                    }
+                });
+            }
+        }
+        match ($request->input('sort')) {
+            'total' => $query->orderByDesc('total'),
+            'oldest' => $query->oldest()->orderBy('id'),
+            default => $query->latest(),
+        };
+        $orders = $query->orderByDesc('id')->paginate(8)->withQueryString();
+
+        return view('admin.orders.index', compact('orders', 'counts', 'payments', 'stages'));
     }
 
-    // =========================
-    // SHOW DETAIL
-    // =========================
-
-    public function show(Order $order)
+    public function show(Request $request, Order $order)
     {
-
-        // LOAD ITEMS
         $order->load('items');
 
-        return view('admin.orders.show', compact('order'));
+        return view($request->ajax() ? 'admin.orders.detail' : 'admin.orders.show', compact('order'));
     }
-
-    // =========================
-    // UPDATE STATUS
-    // =========================
 
     public function update(Request $request, Order $order)
     {
+        $order->update($request->validate(['status' => 'required|in:pending,paid,shipped,completed,cancelled']));
 
-        $request->validate([
-
-            'status' => 'required'
-        ]);
-
-        $order->update([
-
-            'status' => $request->status
-        ]);
-
-        return back()
-            ->with('success', 'Order updated successfully');
+        return back()->with('success', 'Order updated successfully');
     }
 }

@@ -1,286 +1,97 @@
-<!DOCTYPE html>
+@php
+    $section = request()->segment(2);
+    $title = ucfirst($section);
+    $user = auth()->user();
+@endphp
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Superflame Admin</title>
-
-    <script src="https://cdn.tailwindcss.com"></script>
-
-    <style>
-        body{
-            background:#070707;
-        }
-
-        .sidebar-link{
-            position:relative;
-            display:flex;
-            align-items:center;
-            gap:12px;
-            padding:14px 16px;
-            border-radius:14px;
-            color:#9ca3af;
-            transition:all .25s ease;
-            overflow:hidden;
-        }
-
-        .sidebar-link:hover{
-            background:rgba(239,68,68,.08);
-            color:white;
-            transform:translateX(4px);
-        }
-
-        .sidebar-link.active{
-            background:linear-gradient(
-                90deg,
-                rgba(239,68,68,.18),
-                rgba(239,68,68,.05)
-            );
-
-            color:white;
-            border:1px solid rgba(239,68,68,.25);
-        }
-
-        .sidebar-link.active::before{
-            content:'';
-            position:absolute;
-            left:0;
-            top:10px;
-            bottom:10px;
-            width:3px;
-            background:#ef4444;
-            border-radius:999px;
-        }
-    </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="theme-color" content="#070707">
+    <title>{{ $title }} · Superflame Admin</title>
+    <link rel="icon" href="{{ asset('assets/favicon.png') }}">
+    <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
+    <script defer src="{{ asset('js/admin.js') }}"></script>
 </head>
-
-<body class="text-white font-sans">
-
-<div class="flex min-h-screen">
-
-    <!-- SIDEBAR -->
-    <aside class="w-72 bg-[#0b0b0b] border-r border-white/5 flex flex-col">
-
-        <!-- LOGO -->
-        <div class="h-24 flex items-center px-8 border-b border-white/5">
-
-            <img src="{{ asset('assets/sflamered.png') }}"
-                 class="h-14">
-
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="shade" onclick="toggleNav()"></div>
+<aside id="rail">
+    <div class="brand bar">
+        <a href="{{ url('admin/dashboard') }}"><img src="{{ asset('assets/sflamered.png') }}" alt="Superflame"></a>
+        <button class="icon mobile" aria-label="Close menu" onclick="toggleNav()" data-i="close"></button>
+    </div>
+    <nav aria-label="Admin">
+        @foreach(['Overview'=>['dashboard'], 'Store'=>['orders','products'], 'Content'=>['livesets','events','audios']] as $group => $links)
+            <div class="group">{{ $group }}</div>
+            @foreach($links as $link)
+                <a href="{{ url('admin/'.$link) }}" @if($section === $link) class="active" aria-current="page" @endif>
+                    <i data-i="{{ $link === 'events' ? 'calendar' : ucfirst($link) }}"></i>{{ ucfirst($link) }}
+                </a>
+            @endforeach
+        @endforeach
+    </nav>
+    <div class="account flex">
+        <span class="avatar">{{ mb_strtoupper(mb_substr($user->name,0,2)) }}</span>
+        <div>{{ $user->name }}<small>Administrator</small></div>
+        <form action="{{ url('logout') }}" method="post">
+            @csrf
+            <button class="icon" title="Logout" aria-label="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg></button>
+        </form>
+    </div>
+</aside>
+<main id="main">
+    <header class="bar">
+        <div class="crumb flex">
+            <button class="icon" id="menu" aria-label="Toggle navigation" aria-controls="rail" onclick="toggleNav()" data-i="panel"></button>
+            <span class="muted">Admin</span><i data-i="next"></i>{{ $title }}
         </div>
-
-        <!-- MENU -->
-        <div class="flex-1 px-5 py-6 space-y-2">
-
-            <!-- DASHBOARD -->
-            <a href="/admin/dashboard"
-               class="sidebar-link {{ request()->is('admin/dashboard') ? 'active' : '' }}">
-
-                <svg xmlns="http://www.w3.org/2000/svg"
-                     class="h-5 w-5"
-                     fill="none"
-                     viewBox="0 0 24 24"
-                     stroke="currentColor">
-
-                    <path stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width="1.8"
-                          d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-10h8V3h-8v8z"/>
-                </svg>
-
-                <span class="font-medium">
-                    Dashboard
-                </span>
-
-            </a>
-
-            <!-- PRODUCTS -->
-            <a href="/admin/products"
-               class="sidebar-link {{ request()->is('admin/products') ? 'active' : '' }}">
-
-                <svg xmlns="http://www.w3.org/2000/svg"
-                     class="h-5 w-5"
-                     fill="none"
-                     viewBox="0 0 24 24"
-                     stroke="currentColor">
-
-                    <path stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width="1.8"
-                          d="M20 13V7a2 2 0 00-2-2h-3V3H9v2H6a2 2 0 00-2 2v6m16 0v6a2 2 0 01-2 2H6a2 2 0 01-2-2v-6m16 0H4"/>
-                </svg>
-
-                <span class="font-medium">
-                    Products
-                </span>
-
-            </a>
-
-            <!-- ORDERS -->
-            <a href="/admin/orders"
-               class="sidebar-link {{ request()->is('admin/orders') ? 'active' : '' }}">
-
-                <svg xmlns="http://www.w3.org/2000/svg"
-                     class="h-5 w-5"
-                     fill="none"
-                     viewBox="0 0 24 24"
-                     stroke="currentColor">
-
-                    <path stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width="1.8"
-                          d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a3 3 0 006 0M9 5a3 3 0 016 0"/>
-                </svg>
-
-                <span class="font-medium">
-                    Orders
-                </span>
-
-            </a>
-
-            <!-- LIVESETS -->
-            <a href="/admin/livesets"
-               class="sidebar-link {{ request()->is('admin/livesets') ? 'active' : '' }}">
-
-                <svg xmlns="http://www.w3.org/2000/svg"
-                     class="h-5 w-5"
-                     fill="none"
-                     viewBox="0 0 24 24"
-                     stroke="currentColor">
-
-                    <path stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width="1.8"
-                          d="M9 19V6l12-2v13"/>
-                </svg>
-
-                <span class="font-medium">
-                    Livesets
-                </span>
-
-            </a>
-
-            <!-- EVENTS -->
-             <a href="/admin/events"
-class="sidebar-link {{ request()->is('admin/events') ? 'active' : '' }}">
-
-    <!-- ICON -->
-    <svg xmlns="http://www.w3.org/2000/svg"
-        class="w-5 h-5"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor">
-
-        <path stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="1.8"
-            d="M8 7V3m8 4V3m-9 8h10m-11 9h12a2 2 0 002-2V7a2 2 0 00-2-2H6a2 2 0 00-2 2v11a2 2 0 002 2z"/>
-    </svg>
-
-    <span>Events</span>
-
-</a>
-
-            <!-- AUDIOS -->
-            <a href="/admin/audios"
-               class="sidebar-link {{ request()->is('admin/audios*') ? 'active' : '' }}">
-
-                <!-- ICON -->
-                <svg xmlns="http://www.w3.org/2000/svg"
-                     class="w-5 h-5"
-                     fill="none"
-                     viewBox="0 0 24 24"
-                     stroke="currentColor">
-
-                    <path stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width="1.8"
-                          d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
-                </svg>
-
-                <span class="font-medium">Audio</span>
-
-            </a>
-
+        <div class="flex">
+            <button class="btn secondary search" aria-label="Search" data-open="search"><i data-i="search"></i><span>Search...</span><kbd>⌘ K</kbd></button>
+            <small class="flex"><span class="dot"></span>System online</small>
         </div>
-
-        <!-- BOTTOM -->
-        <div class="p-5 border-t border-white/5">
-
-            <div class="bg-white/[0.03] border border-white/5 rounded-2xl p-4">
-
-                <p class="text-sm text-gray-400">
-                    Logged in as
-                </p>
-
-                <p class="font-semibold mt-1">
-                    {{ auth()->user()->name }}
-                </p>
-
-                <form action="/logout"
-                      method="POST"
-                      class="mt-4">
-
-                    @csrf
-
-                    <button
-                        class="w-full bg-red-600 hover:bg-red-700 py-2 rounded-xl text-sm font-semibold transition">
-
-                        Logout
-
-                    </button>
-
-                </form>
-
-            </div>
-
-        </div>
-
-    </aside>
-
-    <!-- MAIN -->
-    <main class="flex-1">
-
-        <!-- TOPBAR -->
-        <div class="h-24 border-b border-white/5 px-10 flex items-center justify-between">
-
-            <div>
-                <h1 class="text-2xl font-bold tracking-wide">
-                    ADMIN PANEL
-                </h1>
-
-                <p class="text-sm text-gray-500 mt-1">
-                    Superflame Collective Management
-                </p>
-            </div>
-
-            <div class="flex items-center gap-4">
-
-                <!-- STATUS -->
-                <div class="flex items-center gap-2 bg-white/[0.03] border border-white/5 px-4 py-2 rounded-xl">
-
-                    <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-
-                    <span class="text-sm text-gray-300">
-                        System Online
-                    </span>
-
-                </div>
-
-            </div>
-
-        </div>
-
-        <!-- CONTENT -->
-        <div class="p-10">
-
-            @yield('content')
-
-        </div>
-
-    </main>
-
-</div>
-
+    </header>
+    <div class="wrap" id="{{ $section === 'dashboard' ? 'home' : 'page' }}" data-enter>
+        @if(session('success'))<div class="success" role="status">{{ session('success') }}</div>@endif
+        @if(session('error'))<div class="error" role="alert">{{ session('error') }}</div>@endif
+        @if($errors->any())
+            <div class="error" role="alert">@foreach($errors->all() as $message)<p>{{ $message }}</p>@endforeach</div>
+        @endif
+        @yield('content')
+    </div>
+</main>
+<dialog id="search" aria-label="Search admin">
+    <div class="bar heading"><h2>Search admin</h2><button class="icon" data-close data-i="close" aria-label="Close"></button></div>
+    <label class="info">Orders, products and content<input autofocus type="search" id="query" data-url="{{ url('admin/search') }}" placeholder="Enter at least 2 characters"></label>
+    <div id="results" aria-live="polite"></div>
+</dialog>
+<dialog id="confirm" aria-label="Confirm deletion">
+    <form class="info" method="post">
+        @csrf
+        @method('DELETE')
+        <h2>Delete this item?</h2><strong id="target-name"></strong>
+        <p>This action cannot be undone.</p>
+        <div class="bar"><button class="btn" type="button" data-close>Cancel</button><button id="delete" class="btn primary">Delete</button></div>
+    </form>
+</dialog>
+<dialog id="drawer" aria-label="Order details"></dialog>
+<dialog id="status" aria-label="Update order status">
+    <form method="post" class="info status-form">
+        @csrf
+        @method('PUT')
+        <h2>Update order status</h2>
+        <label>Order status
+            <select name="status" required>
+                @foreach(['pending','paid','shipped','completed','cancelled'] as $state)
+                    <option value="{{ $state }}">{{ ucfirst($state) }}</option>
+                @endforeach
+            </select>
+        </label>
+        <small>Payment and shipping statuses are managed separately.</small>
+        <div class="bar"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary">Save status</button></div>
+    </form>
+</dialog>
 </body>
 </html>
